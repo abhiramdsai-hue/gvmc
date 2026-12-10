@@ -348,6 +348,10 @@ function initLoginModalUI() {
       if (errEl) errEl.classList.remove('show');
     });
   }
+
+  if (getParam('login') === 'required' && localStorage.getItem('gvmc_officer_logged_in') !== 'true') {
+    openLoginModal();
+  }
 }
 
 function autofillModal() {
@@ -359,6 +363,81 @@ function autofillModal() {
     pass.value = 'admin123';
     role.value = 'Admin';
     showToast('Demo credentials filled!', 'info');
+  }
+}
+
+function isDemoCredentials(user, pass) {
+  const normalized = (user || '').trim().toLowerCase();
+  return (normalized === 'admin' || normalized === 'admin@gmail.com') && pass === 'admin123';
+}
+
+function getLocalUsers() {
+  try {
+    const raw = localStorage.getItem('gvmc_local_users');
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (e) {
+    console.warn('Could not read local users:', e);
+    return [];
+  }
+}
+
+function saveLocalUsers(users) {
+  try {
+    localStorage.setItem('gvmc_local_users', JSON.stringify(users));
+  } catch (e) {
+    console.warn('Could not save local users:', e);
+  }
+}
+
+function completeOfficerLogin(userName, userRole, btn) {
+  const safeName = (userName || 'Admin').trim() || 'Admin';
+  const displayName = safeName.charAt(0).toUpperCase() + safeName.slice(1);
+
+  try {
+    localStorage.setItem('gvmc_officer_logged_in', 'true');
+    localStorage.setItem('gvmc_officer_role', userRole);
+    localStorage.setItem('gvmc_officer_name', displayName);
+    localStorage.setItem('gvmc_officer_login_time', new Date().toISOString());
+  } catch (storageErr) {
+    console.warn('localStorage unavailable:', storageErr);
+  }
+
+  const currentPage = window.location.pathname.split('/').pop() || 'index.html';
+  const isCommunityPage  = currentPage === 'community.html';
+  const isComplaintsPage = currentPage === 'complaints.html';
+
+  if (isCommunityPage) {
+    // Stay on community page, refresh officer UI
+    showToast('Login successful!', 'success');
+    setTimeout(() => {
+      closeLoginModal();
+      updateHeaderAuth();
+      if (typeof window.checkOfficerAccess === 'function') {
+        window.checkOfficerAccess();
+      }
+      btn.innerHTML = '<span>🚀 Sign In to Portal</span>';
+      btn.classList.remove('loading');
+    }, 900);
+  } else if (isComplaintsPage) {
+    // Reload complaints page — officer CMS will activate on reload
+    showToast('Login successful! Loading Officer CMS…', 'success');
+    setTimeout(() => {
+      window.location.reload();
+    }, 900);
+  } else {
+    // Default: go to ward dashboard
+    showToast('Login successful! Redirecting…', 'success');
+    setTimeout(() => {
+      try {
+        const lastWard = sessionStorage.getItem('gvmc_last_ward');
+        window.location.href = lastWard
+          ? `ward-dashboard.html?ward=${lastWard}`
+          : 'ward-dashboard.html?ward=17';
+      } catch (navErr) {
+        window.location.href = 'ward-dashboard.html?ward=17';
+      }
+    }, 900);
   }
 }
 
@@ -397,134 +476,141 @@ function handleModalLogin(e) {
 
   (async function() {
     try {
-      if (!window.supabaseClient) {
-        throw new Error("Supabase is not configured. Please use the settings widget at the bottom right.");
-      }
-
       // Supabase requires an email address. Map to email format if needed.
-      const email = user.includes('@') ? user : `${user}@gmail.com`;
+      const email = (user.includes('@') ? user : `${user}@gmail.com`).toLowerCase();
+      const isDemo = isDemoCredentials(user, pass);
 
-      // If we are in register mode:
+      // Register mode
       if (isRegisterMode) {
-        const signUpRes = await window.supabaseClient.auth.signUp({
-          email: email,
-          password: pass,
-          options: {
-            data: {
-              username: email.split('@')[0],
-              role: roleVal
+        if (window.supabaseClient) {
+          const signUpRes = await window.supabaseClient.auth.signUp({
+            email: email,
+            password: pass,
+            options: {
+              data: {
+                username: email.split('@')[0],
+                role: roleVal
+              }
             }
+          });
+          if (signUpRes.error) throw signUpRes.error;
+
+          if (signUpRes.data && signUpRes.data.user && !signUpRes.data.session) {
+            showToast('Account created! Please confirm your email before signing in.', 'info', 5000);
+          } else {
+            showToast('Registration successful! Switch to Sign In to log in.', 'success');
           }
-        });
-        if (signUpRes.error) throw signUpRes.error;
-        
-        showToast('Registration successful! Switch to Sign In to log in.', 'success');
-        
+        } else {
+          // Local registration fallback when Supabase is not configured
+          const localUsers = getLocalUsers();
+          if (localUsers.some(u => u.email === email)) {
+            throw new Error('An account with this email already exists. Please Sign In.');
+          }
+          localUsers.push({
+            email,
+            password: pass,
+            role: roleVal,
+            username: email.split('@')[0]
+          });
+          saveLocalUsers(localUsers);
+          showToast('Account registered locally! You can now Sign In.', 'success');
+        }
+
         // Auto toggle back to login mode
         const toggleBtn = document.getElementById('toggleModeBtn');
         if (toggleBtn) toggleBtn.click();
-        
+
         btn.innerHTML = '<span>🚀 Sign In to Portal</span>';
         btn.classList.remove('loading');
         return;
       }
 
-      // 1. Attempt login
-      let authData = null;
-      let authError = null;
+      // Sign-in mode
+      if (window.supabaseClient) {
+        let authData = null;
+        let authError = null;
 
-      try {
-        const { data, error } = await window.supabaseClient.auth.signInWithPassword({
-          email: email,
-          password: pass
-        });
-        authData = data;
-        authError = error;
-      } catch (signInErr) {
-        authError = signInErr;
-      }
+        try {
+          const { data, error } = await window.supabaseClient.auth.signInWithPassword({
+            email: email,
+            password: pass
+          });
+          authData = data;
+          authError = error;
+        } catch (signInErr) {
+          authError = signInErr;
+        }
 
-      // 2. Demo Auto-registration fallback for admin / admin123
-      if (authError && (authError.message || '').includes("Invalid login credentials") && user.startsWith('admin') && pass === 'admin123') {
-        console.log("Auto-registering demo admin account in Supabase...");
-        const signUpRes = await window.supabaseClient.auth.signUp({
-          email: 'admin@gmail.com',
-          password: 'admin123',
-          options: {
-            data: {
-              username: 'admin',
-              role: 'Admin'
-            }
-          }
-        });
-        if (signUpRes.error) throw signUpRes.error;
-
-        const retryRes = await window.supabaseClient.auth.signInWithPassword({
-          email: 'admin@gmail.com',
-          password: 'admin123'
-        });
-        if (retryRes.error) throw retryRes.error;
-        authData = retryRes.data;
-        authError = null;
-      }
-
-      if (authError) throw authError;
-
-      // 3. Retrieve user profile role
-      const userId = authData.user.id;
-      const { data: profile } = await window.supabaseClient
-         .from('profiles')
-         .select('role, username')
-         .eq('id', userId)
-         .maybeSingle();
-
-      const userRole = (profile && profile.role) ? profile.role : roleVal;
-      const userName = (profile && profile.username) ? profile.username : user.split('@')[0];
-
-      try {
-        localStorage.setItem('gvmc_officer_logged_in', 'true');
-        localStorage.setItem('gvmc_officer_role', userRole);
-        localStorage.setItem('gvmc_officer_name', userName.charAt(0).toUpperCase() + userName.slice(1));
-        localStorage.setItem('gvmc_officer_login_time', new Date().toISOString());
-      } catch (storageErr) {
-        console.warn('localStorage unavailable:', storageErr);
-      }
-
-      const currentPage = window.location.pathname.split('/').pop() || 'index.html';
-      const isCommunityPage  = currentPage === 'community.html';
-      const isComplaintsPage = currentPage === 'complaints.html';
-
-      if (isCommunityPage) {
-        // Stay on community page, refresh officer UI
-        showToast('Login successful!', 'success');
-        setTimeout(() => {
-          closeLoginModal();
-          updateHeaderAuth();
-          if (typeof window.checkOfficerAccess === 'function') {
-            window.checkOfficerAccess();
-          }
-          btn.innerHTML = '<span>🚀 Sign In to Portal</span>';
-          btn.classList.remove('loading');
-        }, 900);
-      } else if (isComplaintsPage) {
-        // Reload complaints page — officer CMS will activate on reload
-        showToast('Login successful! Loading Officer CMS…', 'success');
-        setTimeout(() => {
-          window.location.reload();
-        }, 900);
-      } else {
-        // Default: go to ward dashboard
-        showToast('Login successful! Redirecting…', 'success');
-        setTimeout(() => {
+        // Attempt auto-registration in Supabase for demo credentials if missing
+        if (authError && isDemo && (authError.message || '').includes('Invalid login credentials')) {
           try {
-            const lastWard = sessionStorage.getItem('gvmc_last_ward');
-            window.location.href = lastWard
-              ? `ward-dashboard.html?ward=${lastWard}`
-              : 'ward-dashboard.html?ward=17';
-          } catch (navErr) {
-            window.location.href = 'ward-dashboard.html?ward=17';
+            const signUpRes = await window.supabaseClient.auth.signUp({
+              email: 'admin@gmail.com',
+              password: 'admin123',
+              options: {
+                data: {
+                  username: 'admin',
+                  role: 'Admin'
+                }
+              }
+            });
+            if (!signUpRes.error) {
+              const retryRes = await window.supabaseClient.auth.signInWithPassword({
+                email: 'admin@gmail.com',
+                password: 'admin123'
+              });
+              if (!retryRes.error && retryRes.data && retryRes.data.user) {
+                authData = retryRes.data;
+                authError = null;
+              }
+            }
+          } catch (autoRegErr) {
+            console.warn('Supabase demo auto-registration skipped:', autoRegErr);
           }
-        }, 900);
+        }
+
+        if (!authError && authData && authData.user) {
+          let userRole = roleVal;
+          let userName = user.split('@')[0];
+          try {
+            const { data: profile } = await window.supabaseClient
+              .from('profiles')
+              .select('role, username')
+              .eq('id', authData.user.id)
+              .maybeSingle();
+            if (profile && profile.role) userRole = profile.role;
+            if (profile && profile.username) userName = profile.username;
+          } catch (profileErr) {
+            console.warn('Could not load profile, using selected role:', profileErr);
+          }
+          completeOfficerLogin(userName, userRole, btn);
+          return;
+        }
+
+        // Fall back cleanly to local demo session if Supabase auth fails for demo credentials
+        // (e.g., email confirmation enabled, invalid key, or offline project)
+        if (isDemo) {
+          console.warn('Supabase demo login fallback activated:', authError?.message || authError);
+          completeOfficerLogin('Admin', roleVal, btn);
+          return;
+        }
+
+        if (authError) throw authError;
+      } else {
+        // Local fallback mode when Supabase is not configured
+        if (isDemo) {
+          completeOfficerLogin('Admin', roleVal, btn);
+          return;
+        }
+
+        const localUsers = getLocalUsers();
+        const matched = localUsers.find(u => u.email === email && u.password === pass);
+        if (matched) {
+          completeOfficerLogin(matched.username || email.split('@')[0], matched.role || roleVal, btn);
+          return;
+        }
+
+        throw new Error('Invalid credentials. Use admin@gmail.com / admin123 or register a new account.');
       }
     } catch (err) {
       console.error("Auth error:", err);

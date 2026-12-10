@@ -198,14 +198,14 @@ Each ward dashboard displays nearby hospitals, schools, and parks. For wards in 
 
 ## 🔐 Officer Login
 
-The portal includes a secure officer login modal for GVMC staff:
+The portal includes a secure officer login and registration modal (`Login / Register`) for GVMC staff, supporting Supabase Auth with automatic local demo fallback when Supabase is unconfigured or email confirmation is pending:
 
-| Role | Username | Password |
+| Role | Email / Username | Password |
 |---|---|---|
-| Admin | `admin` | `admin123` |
-| Ward Officer | `admin` | `admin123` |
+| Admin | `admin@gmail.com` (or `admin`) | `admin123` |
+| Ward Officer | `admin@gmail.com` (or `admin`) | `admin123` |
 
-Officers can access ward-specific management features after login.
+Officers can also register new accounts via **Register Here** in the modal and access ward-specific management features, complaints CMS, and community event publishing after login.
 
 ---
 
@@ -307,3 +307,7 @@ Full schema available in `supabase_schema.sql`
 ---
 
 *Built for the citizens of Visakhapatnam. Smart governance for a sustainable city.*
+
+## 📝 Recent Updates
+- Fixed **Login / Register** modal sign-in and registration in `js/main.js` by adding local/demo authentication fallback when Supabase is unconfigured or email confirmation blocks test credentials (`admin@gmail.com` / `admin123`).
+- Restored the **Test Access Credentials** & **Autofill** section, fixed unclosed modal `<div>` tags, and wired the **Officer Portal** card to open the login modal in `index.html`.

@@ -924,7 +924,7 @@
         <div class="card-arrow"><i class="fa-solid fa-arrow-right"></i></div>
       </a>
 
-      <a href="officer-login.html" class="service-card reveal"
+      <a href="#" onclick="event.preventDefault(); openLoginModal();" class="service-card reveal"
         style="--card-color:#3b82f6;--card-grad:linear-gradient(135deg,rgba(59,130,246,0.1),transparent);--card-icon-bg:rgba(59,130,246,0.12);--card-icon-border:rgba(59,130,246,0.25)">
         <div class="card-icon-wrap">🛡️</div>
         <div class="card-title">Officer Portal</div>
@@ -1354,6 +1354,27 @@ window.addEventListener('DOMContentLoaded', buildInsights);
       </button>
     </form>
 
+    <div class="login-divider"><span>Demo Credentials</span></div>
+    <div class="demo-creds">
+      <div class="demo-creds-title">🔐 Test Access Credentials</div>
+      <div class="demo-row">
+        <div class="demo-item">
+          <span class="demo-lbl">Email</span>
+          <span class="demo-val">admin@gmail.com</span>
+        </div>
+        <div class="demo-item">
+          <span class="demo-lbl">Password</span>
+          <span class="demo-val">admin123</span>
+        </div>
+        <button type="button" class="btn-autofill" onclick="autofillModal()">↗ Autofill</button>
+      </div>
+    </div>
+
+    <div class="login-footer-note">
+      Need help? Contact <a href="mailto:support@gvmc.gov.in">support@gvmc.gov.in</a>
+    </div>
+  </div>
+</div>
 
 </body>
 </html>
